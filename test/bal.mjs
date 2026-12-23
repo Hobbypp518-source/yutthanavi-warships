@@ -1,0 +1,6 @@
+import {open,done} from './shot.mjs';
+const p=await open({viewport:{width:200,height:120}});const [lv,...ids]=process.argv.slice(2);
+const r=await p.evaluate(([ids,lv])=>{const y=yutha,g=y.game,f=g.fx,out=[],T=performance.now();y.start();y.mode='sim';for(const k of ['puff','glow','explosion','splash','muzzle','tracer','foam','flash'])f[k]=()=>{};
+for(let n=0;performance.now()-T<42000;n++){const id=ids[n%ids.length];g.start(id,lv);g.auto=1;let first=0,stuck=0;for(let i=0;i<9000;i++){g.cam.set(9e4,0,0);g.world.time+=1/15;g.update(1/15);if(!first&&g.ships.some(s=>s.hits))first=g.time|0;for(const s of g.ships)if(s.alive&&g.time>40&&Math.abs(s.speed)<1.5)stuck++;if(g.over)break}const h=t=>g.ships.filter(s=>s.team==t).reduce((a,s)=>a+s.hp/s.max,0);out.push({w:h(0)-h(1),t:g.time,first,stuck,d:g.ships.map(s=>[s.id,s.dealt,s.team])})}return out},[ids,lv]);
+const D={};let tm=[0,0];for(const m of r)for(const [i,d,t] of m.d){(D[i]??=[]).push(d);tm[t]+=d/r.length}
+console.log(lv,'n',r.length,'A wins',r.filter(m=>m.w>.05).length,'B',r.filter(m=>m.w<-.05).length,'len',r.map(m=>m.t|0).join(),'first',r.map(m=>m.first).join(),'stuck',r.map(m=>m.stuck).join(),'team dmg k',tm.map(x=>x/1e3|0).join('/'),Object.entries(D).map(([k,v])=>k+':'+(v.reduce((a,b)=>a+b)/v.length/1e3|0)).join(' '));await done();

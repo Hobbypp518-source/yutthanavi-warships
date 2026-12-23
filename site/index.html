@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ยุทธนาวีเหล็ก</title>
+<meta name="claude:search" content="A 3D naval battle game in Thai, played in the browser with over 300 modern warship classes from 52 countries, from missile boats and frigates to aircraft carriers and submarines, in balanced 5 versus 5 fights. The player steers a ship, locks targets and fires missiles, guns, rockets, torpedoes and a helicopter across arctic, sunset, clear, tropical, monsoon and moonlit seas. Similar in feel to Modern Warships. เกมเรือรบ">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<div id="hud" hidden>
+  <div id="scope"></div><div id="hurt"></div>
+  <div class="top"><div class="fleet" id="fleetA"></div><time id="clock">10:00</time><div class="fleet foe" id="fleetB"></div></div>
+  <div class="ul"><button id="bPause" aria-label="หยุดเกม"><svg viewBox="0 0 24 24"><path d="M7 5v14M17 5v14"/></svg></button><button id="bSound" aria-label="เปิดหรือปิดเสียง"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/></svg></button></div>
+  <div class="ur"><div id="intercepts"><svg viewBox="0 0 40 40"><path d="M20 2v11M20 27v11M2 20h11M27 20h11"/><circle cx="20" cy="20" r="12" stroke-dasharray="11 7.8"/></svg><b>0</b></div><div id="score"><b>0</b><span>ความเสียหาย</span></div></div>
+  <div id="feed"></div>
+  <div id="warn"></div><div id="arrows"></div>
+  <div id="ret"><span id="rDist"></span><svg viewBox="0 0 120 120"><g id="rIdle"><path d="M60 40V28M60 92V80M40 60H28M92 60H80"/><circle cx="60" cy="60" r="1.6" class="dot"/></g><circle id="rLoad" cx="60" cy="60" r="44" pathLength="100"/></svg><span id="rAmmo"></span></div>
+  <p id="msg" role="status"></p>
+  <div class="ship"><svg class="dial" viewBox="0 0 320 320"><circle cx="150" cy="170" r="140"/><circle cx="150" cy="170" r="98"/><path class="arc" d="M284 62A172 172 0 0 1 284 278" /></svg><div class="nm" id="sName"></div><div class="sil" id="sSil"><i></i></div><div class="hp"><b id="sHp"></b><span id="sMax"></span></div><div class="fx" id="sFx"></div></div>
+  <div class="tele" id="tele"><button data-t="3">FULL</button><button data-t="2">1/2</button><button data-t="1">STOP</button><button data-t="0">R</button><output id="kn">0 KNOTS</output></div>
+  <div class="skills" id="skills"></div>
+  <div class="weapons" id="weapons"></div>
+  <div class="map" id="mapBox"><div class="mx" id="mx"></div><div class="my" id="my"></div><canvas id="map" width="560" height="560"></canvas></div>
+  <div class="touch"><button id="tL" aria-label="เลี้ยวซ้าย"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tR" aria-label="เลี้ยวขวา"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button id="tZ">ซูม</button><button id="tT">เปลี่ยนเป้า</button><button id="tF">ยิง</button></div>
+</div>
+
+<section id="menu" hidden>
+  <header><h1>ยุทธนาวีเหล็ก</h1><p>5 ต่อ 5 เรือชุดเดียวกันทั้งสองฝั่ง เลือกได้จากกองเรือทั่วโลก</p></header>
+  <div class="card" id="info"></div>
+  <footer>
+    <div class="find"><select id="fType" aria-label="ประเภทเรือ"></select><select id="fNat" aria-label="ประเทศ"></select><input id="fText" type="search" placeholder="ค้นหาชื่อหรือหมายเลข" aria-label="ค้นหาเรือ" autocomplete="off"><button id="fRand">สุ่มเรือ</button><output id="fCount"></output></div>
+    <div class="ships" id="ships" role="radiogroup" aria-label="เลือกเรือ"></div>
+    <div class="go"><fieldset id="moods"><legend>สมรภูมิ</legend></fieldset><fieldset id="levels"><legend>ระดับบอต</legend></fieldset><fieldset id="quals"><legend>ภาพ</legend></fieldset><button id="start">ออกรบ</button></div>
+  </footer>
+</section>
+
+<section id="pause" class="sheet" hidden><div><h2>พักการรบ</h2><table>
+<tr><td><kbd>W</kbd> <kbd>S</kbd><td>เพิ่ม / ลดความเร็ว<tr><td><kbd>A</kbd> <kbd>D</kbd><td>หันหัวเรือ<tr><td>เมาส์<td>เล็งและหมุนกล้อง ล้อเมาส์ปรับระยะ<tr><td>คลิกซ้าย / <kbd>Space</kbd><td>ยิงอาวุธที่เลือก<tr><td>คลิกขวา / <kbd>Shift</kbd><td>กล้องส่องระยะไกล<tr><td><kbd>1</kbd>–<kbd>6</kbd><td>เลือกอาวุธ<tr><td><kbd>Tab</kbd> / <kbd>X</kbd><td>เปลี่ยนเป้าที่ล็อก<tr><td><kbd>Q</kbd> <kbd>E</kbd> <kbd>F</kbd> <kbd>G</kbd><td>ซ่อม เป้าลวง เร่งบรรจุ เรดาร์<tr><td><kbd>M</kbd><td>ขยายแผนที่</table>
+<div class="row"><button id="resume" class="pri">กลับไปรบ</button><button id="quit">กลับท่าเรือ</button></div></div></section>
+<section id="end" class="sheet" hidden><div><h2 id="eT"></h2><p id="eS"></p><table id="eTab"></table><div class="row"><button id="again" class="pri">รบอีกครั้ง</button><button id="port">กลับท่าเรือ</button></div></div></section>
+
+<div id="load"><h1>ยุทธนาวีเหล็ก</h1><div class="bar"><i></i></div><p>กำลังต่อเรือ</p></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

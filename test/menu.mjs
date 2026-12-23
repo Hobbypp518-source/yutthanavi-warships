@@ -1,0 +1,3 @@
+import {open,snap,done} from './shot.mjs';const p=await open(process.argv[2]=='pt'?{viewport:{width:390,height:800},hasTouch:true,isMobile:true}:{viewport:{width:1280,height:720}});
+if(process.argv[2]=='pt'){await p.evaluate(()=>yutha.step(5));await snap(p,'m_pt');await p.setViewportSize({width:844,height:390});await p.evaluate(()=>{dispatchEvent(new Event('resize'));yutha.step(3)});await snap(p,'m_ph');await done();process.exit()}
+for(const [id,m] of process.argv.slice(2).map(x=>x.split(':'))){await p.evaluate(([id,m])=>{yutha.opt.mood=m;yutha.mood();document.querySelector(`[data-id=${id}]`).click();yutha.step(130)},[id,m]);await snap(p,'v_'+id)}await done();
