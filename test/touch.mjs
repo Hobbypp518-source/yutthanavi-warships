@@ -1,0 +1,13 @@
+// several fingers at once, through the browser's own touch input
+import {open,done} from './shot.mjs';const p=await open({viewport:{width:844,height:390},hasTouch:true,isMobile:true});const c=await p.context().newCDPSession(p);
+await p.evaluate(()=>{localStorage.setItem('yutha-coach','1');localStorage.setItem('yutha-full','0');const y=yutha;y.start();const g=y.game,a=g.me,e=g.ships[5];y.step(5);a.pos.set(-500,0,1500);a.heading=-1.9;e.pos.set(-150,0,700);for(const s of g.ships)if(s!=a)s.cool.fill(99);y.look.yaw=Math.atan2(350,-800);y.step(5)});
+const at=async s=>p.evaluate(s=>{const r=document.querySelector(s).getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}},s);const T=(type,pts)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:pts});
+const G=()=>p.evaluate(()=>{yutha.step(6);const y=yutha,m=y.game.me;return{tele:m.tele,rudder:+m.rudder.toFixed(2),weapon:y.st.weapon,yaw:+y.look.yaw.toFixed(3),cool:m.cool.map(v=>v|0).join(),dist:y.look.dist|0,mode:y.mode,lock:+y.game.lock.toFixed(1)}});
+const s=await at('#stick'),f=await at('#tF'),w2=await at('#weapons [data-i="1"]'),q=await at('#skills [data-i="1"]');console.log('start',await G());
+const L={x:s.x+38,y:s.y-58,id:1};await T('touchStart',[{...s,id:1}]);await T('touchMove',[L]);console.log('stick up-right',await G());
+await T('touchStart',[L,{...w2,id:2}]);await T('touchEnd',[L]);console.log('+ tap weapon 2',await G());
+await T('touchStart',[L,{...f,id:3}]);await T('touchMove',[L,{x:f.x-40,y:f.y,id:3}]);console.log('+ fire & drag',await G());await p.evaluate(()=>yutha.step(45));await T('touchEnd',[L]);console.log('after lock',await G());
+await T('touchStart',[L,{...q,id:4}]);await T('touchEnd',[L]);console.log('+ decoy',await p.evaluate(()=>yutha.game.me.sk[1].n));await T('touchEnd',[]);console.log('stick released',await G());
+await T('touchStart',[{x:380,y:180,id:5}]);await T('touchStart',[{x:380,y:180,id:5},{x:460,y:180,id:6}]);await T('touchMove',[{x:380,y:180,id:5},{x:460,y:180,id:6}]);await T('touchMove',[{x:340,y:180,id:5},{x:500,y:180,id:6}]);await T('touchEnd',[]);console.log('pinch',await G());
+await T('touchStart',[{x:420,y:150,id:7}]);await T('touchMove',[{x:360,y:150,id:7}]);await T('touchEnd',[]);console.log('swipe',await G());console.log('auto-follow',await p.evaluate(()=>{const b=()=>{const y=yutha,t=y.game.target;return t&&+(Math.atan2(t.pos.x-y.cam.position.x,t.pos.z-y.cam.position.z)-y.look.yaw).toFixed(3)};const a=b();yutha.step(90);return[a,b()]}));
+const m=await at('#bPause');await T('touchStart',[{...m,id:8}]);await T('touchEnd',[]);console.log('pause',await p.evaluate(()=>yutha.mode));await done();

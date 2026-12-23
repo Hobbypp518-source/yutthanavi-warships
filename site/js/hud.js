@@ -4,7 +4,7 @@ import { WEAPONS, SKILLS } from './game.js';
 import { HALF } from './world.js';
 import { shipModel, CLASSES } from './ships.js';
 export const $ = id => document.getElementById(id);
-const fmt = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' '), km = d => (d / 1000).toFixed(1).replace('.', ',') + ' KM';
+const fmt = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' '), km = d => (d / 1000).toFixed(1) + ' กม.';
 
 const G = (a, b, id) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
 const ICON = {
@@ -16,10 +16,21 @@ const ICON = {
   heli: `<g fill="#dfe6e8"><path d="M8 38q6-12 22-12h12l6 8 26-3v5l-26 8q-4 10-18 10-18 0-22-16z"/><path d="M2 20h62v3H2zM30 20h4v8h-4zM70 20h4v22h-4zM14 58h36v3H14zM22 52h3v7h-3zM40 50h3v9h-3z"/><path fill="#26343b" d="M11 38q5-9 14-9v9z"/></g>`
 };
 ICON.jet = `<g transform="rotate(40 40 40)"><path fill="#dfe6e8" d="M40 6q5 8 5 20l24 20v7l-24-7-1 14 9 8v5l-13-4-13 4v-5l9-8-1-14-24 7v-7l24-20q0-12 5-20z"/><path fill="#26343b" d="M40 14q2.500 5 2.500 11h-5q0-6 2.500-11z"/></g>`;
+const SHORT = ['ต่อต้านเรือ', 'แนวดิ่ง', 'ปืนใหญ่', 'จรวดชุด', 'ตอร์ปิโด', 'ฮ. โจมตี'];
+// thumb arc around the fire button, in design pixels: near ring first
+const ARC = [[-84, 10], [-62, -60], [8, -84], [-146, -12], [-116, -92], [-34, -144]];
+export const icon = (i, cv) => `<svg viewBox="0 0 80 80">${ICON[i == 5 && cv ? 'jet' : WEAPONS[i].id]}</svg>`;
 const SK = { repair: '<path d="M6 6l6 6M4 9l5-5 5 5-5 5zM13 13l14 14M26 5a7 7 0 0 0-9 9L6 25l4 4 11-11a7 7 0 0 0 9-9l-5 4-4-4z"/>', decoy: '<circle cx="17" cy="17" r="11" stroke-dasharray="12 5.300"/><path d="M17 1v8M17 25v8M1 17h8M25 17h8M12 19l9-5M13 14h8v6"/>', load: '<path d="M6 30V14q0-8 4-11 4 3 4 11v16zM18 30V14q0-8 4-11 4 3 4 11v16zM6 24h8M18 24h8M29 8v8M25 12h8" />', radar: '<path d="M17 18L9 32M17 18l8 14M11 12a8 8 0 0 0 0 11M23 12a8 8 0 0 1 0 11M6 7a15 15 0 0 0 0 21M28 7a15 15 0 0 1 0 21M17 16v3"/>' };
 
+// fires on touch-down: a click never comes while another finger is holding the stick
+export function press(el, down, up, move) {
+  el.onpointerdown = e => { if (e.button) return; e.preventDefault(); e.stopPropagation(); try { el.setPointerCapture(e.pointerId); } catch { } el.classList.add('dn'); el.pid = e.pointerId; down(e); };
+  el.onpointerup = el.onpointercancel = e => { if (e.pointerId != el.pid) return; el.pid = null; el.classList.remove('dn'); up?.(e); }; if (move) el.onpointermove = e => { if (e.pointerId === el.pid) move(e); };
+  el.onclick = e => { if (!e.detail) { down(e); up?.(e); } };
+}
+
 export class Hud {
-  constructor(renderer, world) { this.renderer = renderer; this.world = world; this.sil = {}; this.lab = new Map(); this.dm = []; this.v = new THREE.Vector3(); this.msgT = 0; this.hurtA = 0; $('mx').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(n => `<span>${n}</span>`).join(''); $('my').innerHTML = [...'ABCDEFG'].map(n => `<span>${n}</span>`).join(''); this.mapBase(); }
+  constructor(renderer, world) { this.renderer = renderer; this.world = world; this.sil = {}; this.lab = new Map(); this.dm = []; this.v = new THREE.Vector3(); this.msgT = 0; this.hurtA = 0; this.mapBase(); }
   // side-view cut-out of the real model, used as a CSS mask
   silhouette(id) {
     if (this.sil[id]) return this.sil[id]; const m = shipModel(id), d = CLASSES[id], W = 512, H = Math.round(W * (m.H + 9) / (d.L + 4)), sc = new THREE.Scene(); sc.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }); sc.add(m.root);
@@ -29,8 +40,8 @@ export class Hud {
   mapBase() { const S = 280, c = this.base = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const X = (x / S * 2 - 1) * HALF, Z = (y / S * 2 - 1) * HALF, h = this.world.height(X, Z), i = (y * S + x) * 4; let r = 10, gg = 34, b = 70; if (h > 0) { const s = this.world.height(X - 25, Z - 25), l = Math.max(.35, Math.min(1.2, .8 + (h - s) * .02)); r = 190 * l; gg = 200 * l; b = 212 * l; } im.data.set([r, gg, b, h > 0 ? 255 : 215], i); } g.putImageData(im, 0, 0); g.strokeStyle = 'rgba(160,190,215,.28)'; for (let i = 0; i <= 7; i++) { const p = Math.round(i * S / 7) + .5; g.beginPath(); g.moveTo(p, 0); g.lineTo(p, S); g.moveTo(0, p); g.lineTo(S, p); g.stroke(); } }
   begin(game, act) {
     this.game = game; const me = game.me; $('labels').textContent = ''; this.lab.clear(); this.dm = []; $('feed').textContent = ''; $('sName').textContent = me.def.name; $('sSil').style.setProperty('--m', this.silhouette(me.id)); $('sMax').textContent = ' / ' + fmt(me.max);
-    $('weapons').innerHTML = WEAPONS.map((w, i) => `<button data-i="${i}" title="${w.name}" aria-label="${w.name}"><kbd>${i + 1}</kbd><svg viewBox="0 0 80 80">${ICON[i == 5 && me.def.cv ? 'jet' : w.id]}</svg><b></b><span class="cd"></span></button>`).join(''); $('skills').innerHTML = SKILLS.map((w, i) => `<button data-i="${i}" title="${w.name}" aria-label="${w.name}"><kbd>${w.key}</kbd><svg viewBox="0 0 34 34">${SK[w.id]}</svg><b></b><span class="cd"></span></button>`).join('');
-    const w = this.W = [...$('weapons').children], k = this.K = [...$('skills').children]; w.forEach((b, i) => { b.onclick = () => act.weapon(i); b.hidden = !me.def.arms.includes(i); }); k.forEach((b, i) => b.onclick = () => act.skill(i));
+    $('weapons').innerHTML = WEAPONS.map((w, i) => `<button data-i="${i}" title="${w.name}" aria-label="${w.name}"><kbd>${i + 1}</kbd>${icon(i, me.def.cv)}<b></b><span class="cd"></span><small>${i == 5 && me.def.cv ? 'ฝูงบิน' : SHORT[i]}</small></button>`).join(''); $('skills').innerHTML = SKILLS.map((w, i) => `<button data-i="${i}" title="${w.name}" aria-label="${w.name}"><kbd>${w.key}</kbd><svg viewBox="0 0 34 34">${SK[w.id]}</svg><b></b><span class="cd"></span><small>${w.name}</small></button>`).join('');
+    const w = this.W = [...$('weapons').children], k = this.K = [...$('skills').children]; let n = 0; w.forEach((b, i) => { press(b, () => act.weapon(i)); b.hidden = !me.def.arms.includes(i); if (!b.hidden) { const [x, y] = ARC[n++]; b.style.setProperty('--x', x); b.style.setProperty('--y', y); } }); k.forEach((b, i) => press(b, () => act.skill(i))); this.fi = -1;
     for (const t of [0, 1]) { const L = game.ships.filter(s => s.team == t); $(t ? 'fleetB' : 'fleetA').innerHTML = L.map(s => `<i class="${s.player ? 'me' : ''}"></i>`).join(''); }
     for (const s of game.ships) if (!s.player) { const d = document.createElement('div'); d.className = 'lb ' + (s.team ? 'f' : 'a'); d.innerHTML = '<div></div><i><b></b></i><span></span><em></em>'; d.firstChild.textContent = s.name; $('labels').append(d); this.lab.set(s, d); }
   }
@@ -45,13 +56,13 @@ export class Hud {
     if ((this.ht = (this.ht || 0) - dt) > 0 && !window.__manual) return; this.ht = .05; dt = .05;
     const T = Math.ceil(g.left); $('clock').textContent = Math.floor(T / 60) + ':' + String(T % 60).padStart(2, '0');
     for (const t of [0, 1]) g.ships.filter(s => s.team == t).forEach((s, i) => { const e = $(t ? 'fleetB' : 'fleetA').children[i]; e.style.setProperty('--h', s.hp / s.max * 100 + '%'); e.classList.toggle('x', !s.alive); });
-    $('sHp').textContent = fmt(me.hp); const f = me.hp / me.max; $('sSil').firstChild.style.width = f * 100 + '%'; const col = f > .5 ? '' : f > .25 ? '#ffb02e' : '#ff3b34'; $('sSil').firstChild.style.background = $('sHp').style.color = col; $('sFx').textContent = me.regen > 0 ? 'กำลังซ่อม' : me.fires.length ? 'ไฟไหม้ ' + me.fires.length + ' จุด' : me.boost > 0 ? 'เร่งบรรจุ' : '';
-    $('kn').textContent = Math.round(Math.abs(me.speed) / me.vmax * me.def.knots) + ' KNOTS'; for (const b of $('tele').querySelectorAll('button')) b.classList.toggle('on', +b.dataset.t == me.tele);
-    this.W.forEach((b, i) => { const w = WEAPONS[i], c = me.cool[i], full = w.reload * me.def.reload; b.classList.toggle('on', i == st.weapon); b.children[3].style.height = Math.min(100, c / full * 100) + '%'; b.children[2].textContent = i == 5 && me.bird ? '' : c > .9 && w.id != 'gun' ? Math.ceil(c) : ''; b.style.opacity = i == 5 && me.bird ? .55 : 1; }); this.K.forEach((b, i) => { const k = me.sk[i]; b.children[2].textContent = k.n; b.children[3].style.height = k.cd / SKILLS[i].cd * 100 + '%'; b.classList.toggle('off', !k.n); });
-    const w = WEAPONS[st.weapon], c = me.cool[st.weapon]; $('rDist').textContent = st.aimDist < 1000 ? Math.round(st.aimDist) + ' M' : km(st.aimDist); $('rAmmo').textContent = c > 0 ? c.toFixed(1) + ' s' : w.n + ' ▮'; $('rLoad').style.strokeDasharray = (1 - Math.min(1, c / (w.reload * me.def.reload))) * 100 + ' 100'; $('ret').classList.toggle('on', st.good); $('scope').style.opacity = st.scope ? 1 : 0;
+    $('sHp').textContent = fmt(me.hp); const f = me.hp / me.max; $('sSil').firstChild.style.width = $('hpBar').style.width = f * 100 + '%'; const col = f > .5 ? '' : f > .25 ? '#ffb02e' : '#ff3b34'; $('sSil').firstChild.style.background = $('hpBar').style.background = $('sHp').style.color = col; $('sFx').textContent = me.regen > 0 ? 'กำลังซ่อม' : me.fires.length ? 'ไฟไหม้ ' + me.fires.length + ' จุด' : me.boost > 0 ? 'เร่งบรรจุ' : '';
+    $('kn').textContent = Math.round(Math.abs(me.speed) / me.vmax * me.def.knots) + ' นอต'; for (const b of $('tele').querySelectorAll('button')) b.classList.toggle('on', +b.dataset.t == me.tele);
+    this.W.forEach((b, i) => { const w = WEAPONS[i], c = me.cool[i], full = w.reload * me.def.reload; b.classList.toggle('on', i == st.weapon); b.children[3].style.setProperty('--c', Math.min(1, c / full).toFixed(3)); b.children[2].textContent = i == 5 && me.bird ? '' : c > .9 && w.id != 'gun' ? Math.ceil(c) : ''; b.style.opacity = i == 5 && me.bird ? .55 : 1; }); this.K.forEach((b, i) => { const k = me.sk[i]; b.children[2].textContent = k.n; b.children[3].style.setProperty('--c', (k.cd / SKILLS[i].cd).toFixed(3)); b.classList.toggle('off', !k.n); });
+    const w = WEAPONS[st.weapon], c = me.cool[st.weapon]; $('rDist').textContent = st.aimDist < 1000 ? Math.round(st.aimDist) + ' ม.' : km(st.aimDist); $('rAmmo').textContent = c > 0 ? c.toFixed(1) + ' วิ' : w.n > 1 ? '×' + w.n : 'พร้อม'; $('rLoad').style.strokeDasharray = (1 - Math.min(1, c / (w.reload * me.def.reload))) * 100 + ' 100'; $('ret').classList.toggle('on', st.good); const F = $('tF'); F.style.setProperty('--c', Math.min(1, c / (w.reload * me.def.reload)).toFixed(3)); F.classList.toggle('wait', c > 0 && w.id != 'gun'); if (this.fi != st.weapon) { this.fi = st.weapon; $('fIco').innerHTML = icon(st.weapon, me.def.cv); } $('scope').style.opacity = st.scope ? 1 : 0;
     this.hurtA *= Math.exp(-dt * 3); $('hurt').style.opacity = Math.max(this.hurtA, me.alive && f < .25 ? .22 : 0); if ((this.msgT -= dt) < 0) $('msg').style.opacity = 0;
     const inc = me.alive ? g.shots.filter(m => m.air && m.target == me) : []; $('warn').style.opacity = inc.length ? .65 + .35 * Math.sin(performance.now() / 90) : 0; $('warn').textContent = 'จรวดพุ่งเข้ามา ' + inc.length + ' ลูก'; const A = $('arrows'), R = Math.min(innerWidth, innerHeight) * .27, list = inc.slice(0, 6); while (A.children.length < list.length) A.append(document.createElement('i')); [...A.children].forEach((e, i) => { const m = list[i]; e.style.display = m ? '' : 'none'; if (m) { const a = st.yaw - Math.atan2(m.pos.x - me.pos.x, m.pos.z - me.pos.z); e.style.transform = `rotate(${a}rad) translateY(${-R}px)`; } });
-    $('score').firstChild.textContent = fmt(me.dealt); $('intercepts').lastChild.textContent = st.intercepts; if ((this.mt = (this.mt || 0) - dt) < 0) { this.mt = .08; this.map(st); }
+    $('score').firstChild.textContent = fmt(me.dealt); $('intercepts').firstChild.textContent = st.intercepts; if ((this.mt = (this.mt || 0) - dt) < 0) { this.mt = .08; this.map(st); }
   }
   map(st) {
     const c = $('map'), g = c.getContext('2d'), S = c.width, k = S / 2 / HALF, G = this.game, me = G.me, X = v => (v + HALF) * k; g.clearRect(0, 0, S, S); g.drawImage(this.base, 0, 0, S, S); const x = X(me.pos.x), z = X(me.pos.z), ring = (r, s, w = 3) => { g.strokeStyle = s; g.lineWidth = w; g.beginPath(); g.arc(x, z, r * k, 0, 7); g.stroke(); };
