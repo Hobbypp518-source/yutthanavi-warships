@@ -18,6 +18,7 @@ npx serve site
 - `site/js/yard.js`, `ships.js`, `aircraft.js` สร้างโมเดลเรือและอากาศยาน
 - `site/js/game.js` กติกา อาวุธ และบอต
 - `site/js/fx.js`, `world.js` เอฟเฟกต์ ทะเล ท้องฟ้า และเกาะ
+- `site/js/pipe.js` ขั้นตอนวาดภาพต่อเฟรม ระดับคุณภาพอัตโนมัติอยู่ใน `main.js` (`TIERS`)
 - `site/js/hud.js`, `main.js`, `sound.js` หน้าจอ การควบคุม และเสียง
 - `site/img/fleet.webp` รูปเรือในเมนู เรียงตามลำดับเรือในโค้ด วาดใหม่ด้วย `test/atlas.mjs` แล้ว `test/atlas.py`
 - `test/` สคริปต์ทดสอบด้วย Playwright (มี path ของเครื่องที่ใช้พัฒนาอยู่ในไฟล์)

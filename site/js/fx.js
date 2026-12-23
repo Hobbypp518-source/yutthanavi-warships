@@ -4,7 +4,7 @@ import { rand, clamp, lerp, puffAtlas, scorchTexture } from './util.js';
 
 class Particles {
   constructor(scene, max, atlas, lights, fire) {
-    this.max = max; this.fire = fire; this.list = [];
+    this.max = this.cap = max; this.fire = fire; this.list = [];
     const g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     const at = (n, s) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * s), s); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
     this.a = at('aP', 4); this.b = at('aC', 4); this.c = at('aR', 4); this.e = at('aV', 4); g.instanceCount = 0; // aR: rotation, puff picture, age, sprite kind; aV: axis and stretch
@@ -23,7 +23,7 @@ void main(){ q=position.xy; c=aC; r=aR.yzw; vec4 v=viewMatrix*vec4(aP.xyz,1.); d
           : `vec4 t=texture2D(at,uvA); float th=r.y*r.y*.55; float a=smoothstep(th+.02,th+.62,t.a)*c.a; if(a<.004)discard; vec2 n=t.rg*2.-1.; n=ro*n.x+vec2(-ro.y,ro.x)*n.y; vec3 N=normalize(vec3(n,.95)); float s=max(dot(N,sunV)*.62+.38,0.),ao=.62+.76*t.b; float rim=pow(max(-sunV.z,0.),3.)*(1.-t.a)*.9; vec3 col=c.rgb*(sunCol*(s*.36*ao+rim*.3)+amb*(.62+.18*N.y)*ao+gl*(.6+.6*N.z)); float f=1.-exp(-pow(d*fogD,2.)); gl_FragColor=vec4(mix(col,fogC,f),a*smoothstep(2.,14.,d));`} }`
     })); this.mesh.frustumCulled = false; this.mesh.renderOrder = fire ? 6 : 5; scene.add(this.mesh);
   }
-  add(p) { if (this.list.length < this.max) { p.t = 0; p.rot = rand(6.28); p.s1 = Math.random(); this.list.push(p); } }
+  add(p) { if (this.list.length < this.cap) { p.t = 0; p.rot = rand(6.28); p.s1 = Math.random(); this.list.push(p); } }
   update(dt, cam, wind) {
     const L = this.list; let n = 0;
     for (let i = 0; i < L.length; i++) { const p = L[i]; p.t += dt; if (p.t >= p.life) continue; const dr = Math.exp(-(p.drag || 0) * dt); p.vx *= dr; p.vy = p.vy * dr - (p.grav || 0) * dt; p.vz *= dr; const w = p.wind || 0; p.x += (p.vx + wind[0] * w) * dt; p.y += p.vy * dt; p.z += (p.vz + wind[1] * w) * dt; p.rot += (p.spin || 0) * dt; if (p.y < -2) continue; L[n++] = p; }
@@ -42,12 +42,12 @@ export class FX {
     // tracers
     this.trN = 420; const g = this.trG = new THREE.BufferGeometry(); this.trP = new Float32Array(this.trN * 12); this.trC = new Float32Array(this.trN * 12); const ix = []; for (let i = 0; i < this.trN; i++) { const a = i * 4; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     g.setAttribute('position', new THREE.BufferAttribute(this.trP, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.trC, 3)); g.setIndex(ix); g.setAttribute('sd', new THREE.BufferAttribute(new Float32Array(this.trN * 4).map((_, i) => i % 2 ? -1 : 1), 1)); this.trM = new THREE.Mesh(g, new THREE.ShaderMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'attribute vec3 color;attribute float sd;varying vec3 c;varying float s;void main(){c=color;s=sd;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 c;varying float s;void main(){float x=s*s;gl_FragColor=vec4(c*(exp(-x*22.)*1.3+exp(-x*4.)*.22-.006),1.);}' })); this.trM.frustumCulled = false; scene.add(this.trM); this.tr = [];
-    this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa050, 0, 420, 1.6); scene.add(l); return l; });
+    this.lights = [0, 1, 2].map(() => ({ position: new THREE.Vector3(), intensity: 0 })); this.lamp = new THREE.PointLight(0xffa050, 0, 420, 1.6); scene.add(this.lamp); // smoke feels all three flashes, solid things the brightest
     this.buildWake();
   }
   setMood(w) { for (const p of [this.smoke, this.fire]) { p.u.sunCol.value.set(w.mood.sunCol).multiplyScalar(w.mood.sunI); p.u.amb.value.set(w.mood.horizon).lerp(new THREE.Color(0xffffff), .3); p.u.fogC.value.set(w.mood.fog); p.u.fogD.value = w.mood.fogD; } this.sunDir = w.sunDir; }
   get hidden() { return [this.smoke.mesh, this.trM, ...this.shocks.map(s => s.m)]; }
-  flash(x, y, z, I, c = 0xffa050) { const l = this.lights.reduce((a, b) => a.intensity < b.intensity ? a : b); l.position.set(x, y + 4, z); l.color.set(c); l.intensity = I; }
+  flash(x, y, z, I, c = 0xffa050) { const l = this.lights.reduce((a, b) => a.intensity < b.intensity ? a : b); l.position.set(x, y + 4, z); l.intensity = I; }
 
   puff(x, y, z, o = {}) { this.smoke.add({ x, y, z, vx: rand(-1, 1), vy: rand(.5, 2), vz: rand(-1, 1), r0: 1.5, r1: 7, life: 3, a: .5, c: [.6, .6, .62], drag: .8, wind: 1, spin: rand(-.3, .3), ...o }); }
   // kind 0 burning gas, 1 soft glow, 2 tapered flame along (ax,ay,az), 3 star flash
@@ -87,12 +87,15 @@ export class FX {
   }
   // burn mark stuck to whatever the shot hit
   mark(ship, from, at, size) {
-    const d = new THREE.Vector3().subVectors(at, from); if (d.lengthSq() < .01) return; d.normalize(); this.ray ||= new THREE.Raycaster(); this.ray.set(new THREE.Vector3().copy(at).addScaledVector(d, -30), d); this.ray.far = 75; const h = this.ray.intersectObjects(ship.hitMeshes ||= ship.root.children.filter(o => o.isMesh && o.castShadow), false)[0]; if (!h || !h.face) return;
+    const now = performance.now(); if (now - (this.markT || -1e3) < 90) return; this.markT = now; const d = new THREE.Vector3().subVectors(at, from); if (d.lengthSq() < .01) return; d.normalize(); this.ray ||= new THREE.Raycaster(); this.ray.set(new THREE.Vector3().copy(at).addScaledVector(d, -30), d); this.ray.far = 75; const h = this.ray.intersectObjects(ship.hitMeshes ||= ship.root.children.filter(o => o.isMesh && o.castShadow), false)[0]; if (!h || !h.face) return;
     const n = h.face.normal.clone(), local = ship.root.worldToLocal(h.point.clone()); const back = ship.root.worldToLocal(h.point.clone().sub(d)).sub(local); if (n.dot(back) < 0) n.negate(); const m = new THREE.Mesh(this.decalG, this.scorch); m.position.copy(local).addScaledVector(n, .12); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); m.rotateZ(rand(6.28)); m.scale.setScalar(size); m.receiveShadow = true; ship.root.add(m); (ship.marks ||= []).push(m); if (ship.marks.length > 16) ship.root.remove(ship.marks.shift()); this.sparks(h.point.x, h.point.y, h.point.z, 10, 55, .6, .4, [-d.x * .5, .3, -d.z * .5]);
   }
   tracer(ax, ay, az, bx, by, bz, life = .12, w = .22, c = [9, 5, 1.6]) { if (this.tr.length < this.trN) this.tr.push({ ax, ay, az, bx, by, bz, t: life, life, w, c }); }
 
   // ---- foam map: world-space top view, r = foam, b = hull shade
+  wakeSize(n) { if (this.rt.width != n) { this.rt.setSize(n, n); this.wakeH = n < 2048 ? 820 : 1000; this.wu.H.value = this.wakeH; this.oceanU.wakeH.value = this.wakeH; } }
+  // one of everything, so no shader compiles in the middle of a fight
+  warm(s) { const p = s.pos; this.explosion(p.x, 10, p.z, 1); this.tracer(p.x, 9, p.z, p.x + 9, 9, p.z); const o = p.clone(); o.y = 5; const f = o.clone(); f.x += 30; f.z += 30; this.mark(s, f, o, 1); }
   buildWake() {
     this.wakeH = 1000; this.wakeC = new THREE.Vector2(); this.rt = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
     this.ws = new THREE.Scene(); this.wc = new THREE.Camera(); this.wu = { c: { value: this.wakeC }, H: { value: this.wakeH } };
@@ -111,7 +114,7 @@ export class FX {
   addTrail(s) { const ix = []; for (let i = 0; i < TR - 1; i++) for (let c = 0; c < COLS - 1; c++) { const a = i * COLS + c; ix.push(a, a + 1, a + COLS, a + 1, a + COLS + 1, a + COLS); } const m = new THREE.Mesh(this.geo(TR * COLS, ix), this.wakeMat); m.frustumCulled = false; this.ws.add(m); this.trails.set(s, { m, pts: [] }); }
   clear() { this.shocks.forEach(s => this.dropShock(s)); this.shocks = []; for (const t of this.trails.values()) { this.ws.remove(t.m); t.m.geometry.dispose(); } this.trails.clear(); this.spots.length = 0; this.smoke.list.length = this.fire.list.length = this.tr.length = 0; }
   updateWake(dt, ships, focus) {
-    const tx = this.wakeH * 2 / 2048; this.wakeC.set(Math.round(focus.x / tx) * tx, Math.round(focus.z / tx) * tx);
+    const tx = this.wakeH * 2 / this.rt.width; this.wakeC.set(Math.round(focus.x / tx) * tx, Math.round(focus.z / tx) * tx);
     let h = 0; const hp = this.hullG.attributes.position.array, hd = this.hullG.attributes.d.array;
     for (const s of ships) {
       const T = this.trails.get(s); if (!T) continue; const L = s.def.L, B = s.def.B, sx = Math.sin(s.heading), cx = Math.cos(s.heading), P = T.pts; for (const p of P) p.t += dt;
@@ -129,7 +132,7 @@ export class FX {
     const r = this.r, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(); r.setClearColor(0, 1); r.setRenderTarget(this.rt); r.clear(); r.render(this.ws, this.wc); r.setRenderTarget(null); r.setClearColor(cc, ca);
   }
   update(dt, cam) {
-    const v = this.sunDir.clone().transformDirection(cam.matrixWorldInverse); this.smoke.u.sunV.value.copy(v); this.lights.forEach((l, i) => this.lv[i].set(l.position.x, l.position.y, l.position.z, l.intensity)); this.smoke.update(dt, cam.position, this.wind); this.fire.update(dt, cam.position, this.wind); this.shocks = this.shocks.filter(s => { s.t += dt; const t = s.t / s.life; if (t >= 1) { this.dropShock(s); return false; } s.m.scale.setScalar(s.R * (.12 + .88 * Math.sqrt(t))); s.m.material.uniforms.a.value = s.a * (1 - t) * (1 - t); return true; });
+    const v = this.sunDir.clone().transformDirection(cam.matrixWorldInverse); this.smoke.u.sunV.value.copy(v); { const l = this.lights.reduce((a, b) => a.intensity > b.intensity ? a : b); this.lamp.position.copy(l.position); this.lamp.intensity = l.intensity; } this.lights.forEach((l, i) => this.lv[i].set(l.position.x, l.position.y, l.position.z, l.intensity)); this.smoke.update(dt, cam.position, this.wind); this.fire.update(dt, cam.position, this.wind); this.shocks = this.shocks.filter(s => { s.t += dt; const t = s.t / s.life; if (t >= 1) { this.dropShock(s); return false; } s.m.scale.setScalar(s.R * (.12 + .88 * Math.sqrt(t))); s.m.material.uniforms.a.value = s.a * (1 - t) * (1 - t); return true; });
     for (const l of this.lights) { l.intensity *= Math.exp(-dt * 9); if (l.intensity < 5) l.intensity = 0; } this.shake *= Math.exp(-dt * 5);
     this.tr = this.tr.filter(t => (t.t -= dt) > 0); const P = this.trP, C = this.trC, a = new THREE.Vector3(), b = new THREE.Vector3(), o = new THREE.Vector3();
     this.tr.forEach((t, i) => { a.set(t.ax, t.ay, t.az); b.set(t.bx, t.by, t.bz); o.copy(b).sub(a).cross(a.clone().sub(cam.position)).normalize().multiplyScalar(2.4 * t.w * Math.max(1, a.distanceTo(cam.position) / 420)); const k = i * 12, f = t.t / t.life; [[a, 1, .1], [a, -1, .1], [b, 1, 1], [b, -1, 1]].forEach(([p, s, h], j) => { P[k + j * 3] = p.x + o.x * s; P[k + j * 3 + 1] = p.y + o.y * s; P[k + j * 3 + 2] = p.z + o.z * s; for (let q = 0; q < 3; q++) C[k + j * 3 + q] = t.c[q] * f * h; }); });

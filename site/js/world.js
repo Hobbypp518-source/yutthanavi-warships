@@ -128,7 +128,7 @@ export class World {
     o.sunDir.value.copy(this.sunDir); o.sunCol.value.set(m.sunCol).multiplyScalar(m.sunI * .5); o.deep.value.set(m.deep); o.scatter.value.set(m.scatter);
     o.ambient.value.set(m.horizon).lerp(C(0xffffff), .25).multiplyScalar(1.25); o.fogD.value = m.fogD; o.seaA.value = m.sea; o.sky.value = this.cube.texture;
     WAVES.forEach((w, i) => { w.A = w.a * m.sea; o.wA.value[i] = w.A; });
-    this.terrainU.snow.value = m.snow; this.trees.visible = m.snow < 2; this.trees.material.color.set(m.snow > .5 ? 0x8fa09c : m.snow < -.3 ? 0x2c5a22 : 0x33482b); this.flash = 0; this.nextBolt = 3;
+    this.terrainU.snow.value = m.snow; this.terrainU.amb.value.set(m.horizon).lerp(C(m.zenith), .4).multiplyScalar(m.env * .55); this.trees.visible = m.snow < 2; this.trees.material.color.set(m.snow > .5 ? 0x8fa09c : m.snow < -.3 ? 0x2c5a22 : 0x33482b); this.flash = 0; this.nextBolt = 3;
     this.renderer.toneMappingExposure = m.exposure;
   }
   buildOcean() {
@@ -149,21 +149,21 @@ export class World {
   waveHeight(x, z) { let h = 0; for (const w of WAVES) h += w.A * Math.sin((w.x * x + w.z * z) * w.k + this.time * w.w); return h; }
 
   buildTerrain() {
-    this.terrainU = { snow: { value: 1 }, nt: { value: this.noiseTex } };
-    const mat = this.terrainMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95, metalness: 0, envMapIntensity: .8 });
+    this.terrainU = { snow: { value: 1 }, amb: { value: C(0) }, nt: { value: this.noiseTex } };
+    const mat = this.terrainMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.terrainU);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 tP,tN;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntP=(modelMatrix*vec4(position,1.)).xyz;tN=normal;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 tP,tN;uniform float snow;uniform sampler2D nt;\nvec4 tri(float k){vec3 b=pow(abs(normalize(tN)),vec3(4.));b/=b.x+b.y+b.z;return texture2D(nt,tP.zy*k)*b.x+texture2D(nt,tP.xz*k)*b.y+texture2D(nt,tP.xy*k)*b.z;}')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 tP,tN;uniform float snow;uniform sampler2D nt;\nuniform vec3 amb;vec4 tri(float k){vec3 a=abs(tN);vec2 w=vec2(tP.x+tP.z*.31,tP.y*1.15);vec2 v=vec2(tP.z+tP.x*.31,tP.y*1.15);float t=smoothstep(.62,.82,normalize(tN).y);return mix(texture2D(nt,(a.x>a.z?v:w)*k),texture2D(nt,tP.xz*k),t);}')
         .replace('#include <color_fragment>', `
-          float kf=smoothstep(1800.,5000.,length(vViewPosition)); vec4 n1=tri(mix(.0045,.0011,step(.5,kf))),n2=mix(tri(.021),tri(.0027),kf),n3=mix(tri(.11),vec4(.5,.5,.6,.5),kf); float ny=normalize(tN).y; float rough_=(n2.b-.6)*.5+(n3.b-.6)*.34;
+          float kf=smoothstep(1800.,5000.,length(vViewPosition)); vec4 n1=texture2D(nt,tP.xz*.0033),n2=tri(mix(.021,.0027,step(.5,kf))),n3=mix(tri(.11),vec4(.5,.5,.6,.5),kf); float ny=normalize(tN).y; float rough_=(n2.b-.6)*.5+(n3.b-.6)*.34;
           float strata=.5+.5*sin(tP.y*.55+n1.r*22.); vec3 rock=mix(vec3(.052,.056,.064),vec3(.19,.185,.18),clamp(n2.r*1.5-.35+strata*.18,0.,1.))*(.55+n3.b*.75);
           vec3 grass=mix(vec3(.045,.085,.025),vec3(.13,.155,.055),n2.g)*(.6+n3.r*.8);
           vec3 snowC=vec3(.62,.69,.79)*(.86+n3.r*.2); float flat_=ny+rough_+(n1.g-.5)*.28;
           float g_=smoothstep(.62,.78,flat_)*smoothstep(3.,9.,tP.y)*(1.-smoothstep(120.,190.,tP.y+n1.r*60.))*(1.-smoothstep(.3,.7,snow)); vec3 t_=mix(rock,grass,g_);
           float sl=mix(210.,3.,snow); float lush=clamp(-snow,0.,1.); vec3 jungle=mix(vec3(.018,.055,.012),vec3(.075,.15,.03),n2.g*.6+n3.r*.5)*(.55+n3.b*.8); t_=mix(t_,jungle,lush*smoothstep(.38,.6,flat_+.12)*smoothstep(4.,11.,tP.y)); t_=mix(t_,vec3(.62,.54,.40)*(.85+n3.r*.3),smoothstep(.72,.86,ny)*(1.-smoothstep(4.5,8.,tP.y+n2.r*3.))*(1.-smoothstep(.2,.6,snow))); float s_=step(-.3,snow)*smoothstep(.60,.74,flat_+.05*snow)*smoothstep(sl,sl+9.,tP.y+n2.g*10.); t_=mix(t_,snowC,s_);
-          t_*=mix(.35,1.,smoothstep(.2,3.4,tP.y+n3.r*1.5)); diffuseColor.rgb=t_;`)
-        .replace('#include <normal_fragment_maps>', `{vec2 e=vec2(.0,.6);vec3 q=tP; float k=1.-smoothstep(1500.,5000.,length(vViewPosition)); vec4 g1=tri(.0212),g2=tri(.112); vec3 bump=vec3(g1.r-.5,0.,g1.g-.5)*1.5*k+vec3(g2.r-.5,g2.b-.5,g2.g-.5)*1.1*k; normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz*(1.-.55*s_));}`);
+          t_*=mix(.35,1.,smoothstep(.2,3.4,tP.y+n3.r*1.5)); diffuseColor.rgb=t_; totalEmissiveRadiance+=t_*amb*(.65+.35*ny);`)
+        .replace('#include <normal_fragment_maps>', `{vec2 e=vec2(.0,.6);vec3 q=tP; float k=1.-smoothstep(1500.,5000.,length(vViewPosition)); vec3 bump=vec3(n2.r-.5,0.,n2.g-.5)*1.5*k+vec3(n3.r-.5,n3.b-.5,n3.g-.5)*1.1*k; normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz*(1.-.55*s_));}`);
     };
     this.islands = []; const treePos = []; const r = rng(5);
     const defs = [[0, 0, 230, 95, 11, 1]]; for (const p of PAIRS) { defs.push([...p, 1]); defs.push([-p[0], -p[1], p[2], p[3], p[4], -1]); }

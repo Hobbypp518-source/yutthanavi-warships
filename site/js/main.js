@@ -1,10 +1,6 @@
 // Boot, camera, input and the frame loop.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pipe } from './pipe.js';
 import { World, MOODS } from './world.js';
 import { FX } from './fx.js';
 import { Game, WEAPONS, LEVELS, TELE } from './game.js';
@@ -22,36 +18,33 @@ const QUAL = { auto: { name: 'อัตโนมัติ' }, high: { name: 'ส
 const opt = { ship: store.get('ship', 'shenzhen'), mood: store.get('mood', 'arctic'), level: store.get('level', 'normal'), qual: store.get('qual', 'auto') };
 if (!CLASSES[opt.ship]) opt.ship = 'shenzhen'; if (!MOODS[opt.mood]) opt.mood = 'arctic'; if (!LEVELS[opt.level]) opt.level = 'normal'; if (!QUAL[opt.qual]) opt.qual = 'auto';
 
-let renderer, scene, cam, composer, bloom, world, fx, game, hud, mode = 'menu', pr = 1, gradeP;
-const look = { yaw: Math.PI, pitch: -.02, dist: 185, scope: false, sf: 0 }, keys = {}, st = { weapon: 0, aimDist: 0, good: false, scope: false, yaw: 0, fov: 1, intercepts: 0 }; let firing = false, menuA = .7, last = 0, alarmT = 0, slow = 0, fpsT = 0, fpsN = 0, noLock = false, dead = null;
+let renderer, scene, cam, pipe, world, fx, game, hud, mode = 'menu', pr = 1, gradeP;
+const look = { yaw: Math.PI, pitch: -.02, dist: 185, scope: false, sf: 0 }, keys = {}, st = { weapon: 0, aimDist: 0, good: false, scope: false, yaw: 0, fov: 1, intercepts: 0 }; let firing = false, menuA = .7, last = 0, alarmT = 0, slow = 0, settle = 2, fpsT = 0, fpsN = 0, noLock = false, dead = null;
 
 async function boot() {
   await tick(8, 'กำลังเตรียมทะเล');
   try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' }); } catch { $('load').querySelector('p').textContent = 'เครื่องนี้เปิด WebGL 2 ไม่ได้ ลองใช้ Chrome, Edge หรือ Safari รุ่นใหม่'; return; }
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setClearColor(0, 1); renderer.info.autoReset = false;
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(50, 1, 2, 30000); world = new World(renderer, scene); await tick(45, 'กำลังสร้างหมู่เกาะ');
-  fx = new FX(renderer, scene, world.noiseTex); world.ocean.material.uniforms.wake.value = fx.rt.texture; world.ocean.material.uniforms.wakeC.value = fx.wakeC; world.ocean.material.uniforms.wakeH.value = fx.wakeH; game = new Game(scene, world, fx, on); hud = new Hud(renderer, world);
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: coarse ? 0 : 4 }); composer = new EffectComposer(renderer, rt); composer.addPass(new RenderPass(scene, cam));
-  // one bad pixel would spread through the bloom blur and black out the frame
-  composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform sampler2D tDiffuse;varying vec2 u;float k(float x){return x>=0.&&x<60.?x:(x>=60.?60.:0.);}void main(){vec3 c=texture2D(tDiffuse,u).rgb;c=vec3(k(c.r),k(c.g),k(c.b));float m=max(max(c.r,c.g),c.b);if(m>1.5)c*=(1.5+3.2*(1.-exp(-(m-1.5)*.16)))/m;gl_FragColor=vec4(c,1.);}' })); bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .32, .55, 1.15); composer.addPass(bloom); composer.addPass(new OutputPass());
-  gradeP = new ShaderPass({ uniforms: { tDiffuse: { value: null }, t: { value: 0 }, dead: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, shaft: { value: 0 }, asp: { value: 1 }, sun: { value: new THREE.Vector3() } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `uniform sampler2D tDiffuse;uniform float t,dead,rain,flash,shaft,asp;uniform vec3 sun;varying vec2 u;
-float h(float n){return fract(sin(n)*43758.5453);}
-float drops(vec2 p,float s,float v){p.x+=p.y*.12;float c=floor(p.x*s),r=h(c*7.31);float y=fract(p.y*(1.1+r*.5)+t*v*(1.+r*.4)+r*9.);float x=abs(fract(p.x*s)-.5);return smoothstep(.5,.1,x*3.)*smoothstep(.0,.12,y)*smoothstep(.34,.12,y)*step(.45,h(c*3.7+floor(p.y*(1.1+r*.5)+t*v*(1.+r*.4)+r*9.)));}
-void main(){vec3 c=texture2D(tDiffuse,u).rgb;
-if(sun.z*shaft>.01){vec2 d=(sun.xy-u)/18.,p=u+d*fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5);vec3 a=vec3(0.);float w=1.;for(int i=0;i<18;i++){vec3 q=texture2D(tDiffuse,clamp(p,.001,.999)).rgb;float l=max(max(q.r,q.g),q.b);a+=q*smoothstep(.62,1.,l)*w;w*=.93;p+=d;}c+=a/18.*shaft*sun.z*exp(-length((sun.xy-u)*vec2(asp,1.))*1.7);}
-if(rain>0.){vec2 p=u*vec2(asp,1.);float r=drops(p,90.,2.6)*.5+drops(p+3.,46.,3.2)*.7+drops(p+7.,24.,3.9)*.6;c+=r*vec3(.55,.62,.68)*.16*rain;}
-c*=1.+flash*.5;vec2 q=u-.5;float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,mix(1.1,.25,dead));c=mix(c,c*c*(3.-2.*c),.28);c*=1.-dot(q,q)*.62;c+=(fract(sin(dot(gl_FragCoord.xy+t,vec2(12.9898,78.233)))*43758.5453)-.5)*.012;gl_FragColor=vec4(c,1.);}` }); composer.addPass(gradeP);
+  fx = new FX(renderer, scene, world.noiseTex); world.ocean.material.uniforms.wake.value = fx.rt.texture; world.ocean.material.uniforms.wakeC.value = fx.wakeC; world.ocean.material.uniforms.wakeH.value = fx.wakeH; fx.oceanU = world.ocean.material.uniforms; game = new Game(scene, world, fx, on); hud = new Hud(renderer, world);
+  pipe = new Pipe(renderer); gradeP = { uniforms: pipe.u };
   await tick(80, 'กำลังต่อเรือ ' + CLASSES[opt.ship].short);
-  setQuality(); mood(); buildMenu(); input(); resize(); addEventListener('resize', resize); await tick(98, 'พร้อมออกทะเล'); port(); $('load').remove(); last = performance.now(); if (!window.__manual) requestAnimationFrame(frame);
+  setQuality(); mood(); buildMenu(); input(); resize(); addEventListener('resize', resize); await tick(94, 'กำลังอุ่นเครื่อง'); port(); fx.warm(game.me); sim(.016); draw(0); fx.clear(); fx.addTrail(game.me); game.me.marks?.forEach(m => game.me.root.remove(m)); game.me.marks = null; await tick(99, 'พร้อมออกทะเล'); $('load').remove(); last = performance.now(); if (!window.__manual) requestAnimationFrame(frame);
 }
-function mood() { world.setMood(opt.mood); fx.setMood(world); const m = world.mood; bloom.strength = m.night ? .55 : m.sunI > 3 && m.disc ? .24 : .3; setNight(m.night ? 1.5 : m.rain ? .7 : 0); gradeP.uniforms.rain.value = m.rain || 0; gradeP.uniforms.shaft.value = m.disc ? (opt.mood == 'sunset' ? .8 : .4) : m.night ? .45 : .18; world.onBolt = () => play('boom', 700); }
-function setQuality() { const max = Math.min(devicePixelRatio || 1, opt.qual == 'high' ? 2 : opt.qual == 'low' ? 1 : 1.5); pr = opt.qual == 'low' ? .72 : coarse ? Math.min(max, 1.1) : max; world.ocean.material.uniforms.hasRefl.value = opt.qual == 'low' ? 0 : 1; const sz = opt.qual == 'high' ? 4096 : 2048, sh = world.sun.shadow; if (sh.mapSize.x != sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } }
-function resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; cam.aspect = w / h; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); composer.setPixelRatio(pr); composer.setSize(w, h); const k = opt.qual == 'high' ? .75 : .5; world.reflRT.setSize(Math.round(w * pr * k), Math.round(h * pr * k)); }
+function mood() { world.setMood(opt.mood); fx.setMood(world); const m = world.mood; pipe.u.bloom.value = m.night ? .62 : m.sunI > 3 && m.disc ? .3 : .38; setNight(m.night ? 1.5 : m.rain ? .7 : 0); gradeP.uniforms.rain.value = m.rain || 0; gradeP.uniforms.shaft.value = m.disc ? (opt.mood == 'sunset' ? .8 : .4) : m.night ? .45 : .18; world.onBolt = () => play('boom', 700); }
+// Each step down trades a little detail for speed; "auto" walks this ladder to hold 60 fps.
+const TIERS = [
+  { pr: 1.25, msaa: 4, refl: 1, reflK: .5, shadow: 2, smoke: 3000 }, { pr: 1, msaa: 2, refl: 2, reflK: .4, shadow: 2, smoke: 2400 }, { pr: .85, msaa: 2, refl: 2, reflK: .35, shadow: 2, smoke: 2000 },
+  { pr: .8, msaa: 0, refl: 3, reflK: .3, shadow: 3, smoke: 1600 }, { pr: .7, msaa: 0, refl: 0, reflK: .3, shadow: 3, smoke: 1300 }, { pr: .55, msaa: 0, refl: 0, reflK: .3, shadow: 4, smoke: 900 }, { pr: .45, msaa: 0, refl: 0, reflK: .3, shadow: 6, smoke: 700 }
+], HIGH = { pr: 2, msaa: 4, refl: 1, reflK: .7, shadow: 1, smoke: 4600 }; let tier = 1, Q = TIERS[1], worst = 0, before = 0, before0 = 1, noGain = 0, capped = false;
+function applyTier(n) { tier = clamp(n, 0, TIERS.length - 1); Q = opt.qual == 'high' ? HIGH : TIERS[tier]; pr = Math.min(devicePixelRatio || 1, 2) * (Q.pr > 1 ? Math.min(1, Q.pr / (devicePixelRatio || 1)) : Q.pr / Math.max(1, devicePixelRatio || 1)); if (coarse && opt.qual != 'high') pr *= 1.15; pipe.samples = Q.msaa; world.ocean.material.uniforms.hasRefl.value = Q.refl ? 1 : 0; fx.smoke.cap = Q.smoke; fx.fire.cap = Math.round(Q.smoke * .6); resize(); }
+function setQuality() { const hi = opt.qual == 'high', sz = hi ? 4096 : opt.qual == 'low' || coarse ? 1024 : 2048, sh = world.sun.shadow; if (sh.mapSize.x != sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } fx.wakeSize(hi ? 2048 : 1024); worst = -1; before = noGain = 0; capped = false; const seen = parseInt(store.get('tier', '')); applyTier(opt.qual == 'low' ? 4 : opt.qual == 'auto' && seen >= 0 ? Math.min(seen, 5) : coarse ? 2 : 1); }
+function resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; cam.aspect = w / h; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); pipe.setSize(renderer.domElement.width, renderer.domElement.height); const k = Q.reflK; world.reflRT.setSize(Math.round(w * pr * k), Math.round(h * pr * k)); }
 
 // ---------- port
 function buildMenu() {
   const seg = (id, src, key, cb) => { const f = $(id); for (const k in src) { const b = document.createElement('button'); b.textContent = src[k].name; b.classList.toggle('on', opt[key] == k); b.setAttribute('aria-pressed', opt[key] == k); b.onclick = () => { opt[key] = k; store.set(key, k); for (const o of f.querySelectorAll('button')) { o.classList.toggle('on', o == b); o.setAttribute('aria-pressed', o == b); } initSound(); play('click'); cb?.(); }; f.append(b); } };
-  seg('moods', MOODS, 'mood', mood); seg('levels', LEVELS, 'level'); seg('quals', QUAL, 'qual', () => { setQuality(); resize(); });
+  seg('moods', MOODS, 'mood', mood); seg('levels', LEVELS, 'level'); seg('quals', QUAL, 'qual', () => { setQuality(); });
   const ids = Object.keys(CLASSES); // card pictures sit in img/fleet.webp in this order (test/atlas.mjs redraws them)
   $('ships').append(...ids.map((id, i) => { const c = CLASSES[id], b = document.createElement('button'), im = document.createElement('i'), n = document.createElement('small'); im.style.backgroundPosition = `${(i % 16) / 15 * 100}% ${Math.floor(i / 16) / (Math.ceil(ids.length / 16) - 1) * 100}%`; n.textContent = `${TYPES[c.type]} ${NATIONS[c.nat][0]}`; b.append(im, c.short, n); b.dataset.id = id; b.dataset.q = `${c.name} ${c.short} ${c.number} ${n.textContent}`.toLowerCase(); b.setAttribute('role', 'radio'); b.onclick = () => { opt.ship = id; store.set('ship', id); initSound(); play('click'); show(); }; return b; }));
   const count = (k, v) => ids.filter(i => CLASSES[i][k] == v).length, fT = $('fType'), fN = $('fNat'), fill = (el, all, list) => el.append(new Option(all, ''), ...list.map(([v, t]) => new Option(t, v)));
@@ -126,21 +119,26 @@ function camera(dt) {
   if (!st.anchor || st.who != s) { st.anchor = s.pos.clone(); st.who = s; } st.anchor.lerp(s.pos, 1 - Math.exp(-dt * 14)); const x = st.anchor.x - Math.sin(look.yaw) * back, z = st.anchor.z - Math.cos(look.yaw) * back; let y = lerp(up - dir.y * look.dist * .75, H, f); y = Math.max(y, 7, world.height(x, z) + 9);
   const k = fx.shake * fx.shake * 2.2; cam.position.set(x + (Math.random() - .5) * k, y + (Math.random() - .5) * k, z + (Math.random() - .5) * k); cam.lookAt(cam.position.x + dir.x, cam.position.y + dir.y, cam.position.z + dir.z); const fov = innerWidth < innerHeight ? 68 : 50; cam.fov = lerp(fov, 13, f); cam.updateProjectionMatrix(); game.zoom = lerp(1, 3.2, f); s.root.visible = s.sink < 36 && f < .6; st.scope = look.scope; st.yaw = look.yaw; st.fov = 2 * Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect);
 }
-let menuT = 0;
+let menuT = 0, wakeDt = 0;
 function sim(dt) {
   if (mode == 'play' && !game.over) control(dt); else if (mode == 'play') game.me.rudder = 0; if (mode == 'menu') { game.me.rudder = Math.sin(menuT += dt * .1) * .06; if (Math.abs(game.me.pos.x) > 1500) game.me.pos.x = -900; }
   world.update(dt); game.cam.copy(cam.position); game.update(dt); camera(dt); cam.updateMatrixWorld(); fx.update(dt, cam);
 }
 function draw(t) {
   const focus = T0.copy(cam.position); if (cam.fov < 25 && game.target) focus.copy(game.target.pos); else { cam.getWorldDirection(D); focus.x += D.x * 480; focus.z += D.z * 480; }
-  fx.updateWake(draw.dt, game.ships, focus); const s = game.me.alive || mode == 'menu' ? game.me : dead || game.me; world.follow(cam.fov < 25 && game.target ? game.target.pos : s.pos);
-  if (world.ocean.material.uniforms.hasRefl.value) world.renderReflection(cam, fx.hidden); const gu = gradeP.uniforms; gu.t.value = t % 100; gu.asp.value = cam.aspect; gu.flash.value = world.flash > .55 || (world.flash > .2 && world.flash < .4) ? 1 : 0; D.copy(world.sunDir); T0.copy(cam.position).addScaledVector(D, 5000).project(cam); cam.getWorldDirection(DD); gu.sun.value.set(T0.x * .5 + .5, T0.y * .5 + .5, clamp((DD.dot(world.sunDir) - .3) * 2, 0, 1)); renderer.info.reset(); composer.render();
+  const n = draw.n = (draw.n || 0) + 1; wakeDt += draw.dt; if (n % 2 || opt.qual == 'high') { fx.updateWake(wakeDt, game.ships, focus); wakeDt = 0; }
+  const shadowNow = n % Q.shadow == 0 || !world.sun.shadow.map; renderer.shadowMap.autoUpdate = shadowNow; if (shadowNow) { const s = game.me.alive || mode == 'menu' ? game.me : dead || game.me; world.follow(cam.fov < 25 && game.target ? game.target.pos : s.pos); }
+  renderer.info.reset(); if (Q.refl && (n % Q.refl == 0 || n < 4)) { const hid = game.ships.filter(s => s.m.detail.visible).map(s => s.m.detail); world.renderReflection(cam, [...fx.hidden, world.trees, ...hid]); }
+const gu = gradeP.uniforms; gu.time.value = t % 100; gu.asp.value = cam.aspect; gu.flash.value = world.flash > .55 || (world.flash > .2 && world.flash < .4) ? 1 : 0; D.copy(world.sunDir); T0.copy(cam.position).addScaledVector(D, 5000).project(cam); cam.getWorldDirection(DD); gu.sun.value.set(T0.x * .5 + .5, T0.y * .5 + .5, clamp((DD.dot(world.sunDir) - .3) * 2, 0, 1)); pipe.render(scene, cam);
 }
 draw.dt = .016;
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; if (mode == 'pause') return; const dt = clamp(raw, .001, .05); draw.dt = dt; sim(dt); draw(now / 1000); if (mode == 'play') { hud.update(dt, cam, st); engine(Math.abs(game.me.speed) / game.me.vmax); }
-  // hold a smooth frame rate by trading resolution
-  if (raw < .5) { fpsT += raw; fpsN++; } if (fpsT > 1.6) { const f = fpsN / fpsT; fpsT = fpsN = 0; if (opt.qual != 'high') { const cap = Math.min(devicePixelRatio || 1, 1.5); if (f < 33 && pr > .5) { pr = Math.max(.5, pr * .84); resize(); if (++slow > 4) world.ocean.material.uniforms.hasRefl.value = 0; } else if (f > 57 && pr < cap && slow < 3 && opt.qual == 'auto') { pr = Math.min(cap, pr * 1.08); resize(); } } }
+  // hold 60 fps: step down quickly when late, back up only after a long steady stretch
+  if (raw < 1) { fpsT += raw; fpsN++; } if (fpsT > .8) { const f = fpsN / fpsT; fpsT = fpsN = 0; $('fps').textContent = Math.round(f) + ' FPS'; if (settle > 0) settle--; else if (opt.qual != 'high' && !capped) {
+    if (before && f < before * 1.08 && ++noGain > 1) { capped = true; applyTier(before0); } // lower detail is not helping: the screen or browser is the limit, so keep the nicer picture
+    else if (f < 52 && tier < TIERS.length - 1) { if (!before) before0 = tier; if (f >= before * 1.08) noGain = 0; before = f; worst = tier; applyTier(tier + (f < 30 ? 2 : 1)); store.set('tier', tier); settle = 1; slow = 0; }
+    else { before = noGain = 0; if (f > 58 && opt.qual == 'auto' && tier > 0 && tier - 1 > worst) { if (++slow > 9) { slow = 0; applyTier(tier - 1); store.set('tier', tier); settle = 1; } } else slow = 0; } } }
 }
-window.yutha = { get game() { return game; }, get cam() { return cam; }, get renderer() { return renderer; }, get world() { return world; }, get hud() { return hud; }, look, st, opt, mood, start, port, set mode(m) { mode = m; }, get mode() { return mode; }, fire(v) { firing = v; }, step(n, dt = 1 / 30) { draw.dt = dt; for (let i = 0; i < n; i++) sim(dt); }, draw() { fx.updateWake(.001, game.ships, game.me.pos); draw(1); if (mode == 'play') hud.update(.03, cam, st); } };
+window.yutha = { frame, get tierNow() { return tier; }, get pipe() { return pipe; }, get passes() { return { bloom: { set enabled(v) { pipe.bloomOn = v; } } }; }, tier: v => applyTier(v), get game() { return game; }, get cam() { return cam; }, get renderer() { return renderer; }, get world() { return world; }, get hud() { return hud; }, look, st, opt, mood, start, port, set mode(m) { mode = m; }, get mode() { return mode; }, fire(v) { firing = v; }, step(n, dt = 1 / 30) { draw.dt = dt; for (let i = 0; i < n; i++) sim(dt); }, draw() { fx.updateWake(.001, game.ships, game.me.pos); draw(1); if (mode == 'play') hud.update(.03, cam, st); } };
 boot();

@@ -126,7 +126,7 @@ export class Game {
     const L = d.L * .36, B = d.B * .5, h1 = w.waveHeight(s.pos.x + n * L, s.pos.z + c * L), h2 = w.waveHeight(s.pos.x - n * L, s.pos.z - c * L), h3 = w.waveHeight(s.pos.x + c * B, s.pos.z - n * B), h4 = w.waveHeight(s.pos.x - c * B, s.pos.z + n * B), k = 1 - Math.exp(-dt * 1.3), y = (h1 + h2 + h3 + h4) * .18;
     s.pitch += ((h2 - h1) / (2 * L) * .8 - s.pitch) * k; s.roll += ((h3 - h4) / (2 * B) * .28 + tr * Math.abs(s.speed) / s.vmax * 1.1 - s.roll) * k; s.bob = (s.bob || 0) + (y - (s.bob || 0)) * k; if (!s.alive) s.sink += dt; const k2 = smooth(3, 34, s.sink);
     s.pos.y = s.bob - k2 * (s.m.H + 22); s.root.position.copy(s.pos); s.root.rotation.set(s.pitch + k2 * .42 * (s.trim || 0), s.heading, s.roll + smooth(0, 26, s.sink) * .75 * (s.list || 0)); s.root.visible = s.sink < 36; s.root.updateMatrixWorld();
-    const dc = this.dcam(s.pos); s.m.detail.visible = dc < 1300 * (this.zoom || 1); for (const r of s.m.radars) r.rotation.y += dt * 1.6;
+    const dc = this.dcam(s.pos); s.m.detail.visible = dc < 900 * (this.zoom || 1); for (const r of s.m.radars) r.rotation.y += dt * 1.6;
     // turret follows its aim point
     const a = s.aimAt; if (s.alive) for (const g of s.m.guns) { const ty = a ? Math.atan2(a.x - s.pos.x, a.z - s.pos.z) - s.heading : g.userData.rest; g.rotation.y += clamp(wrapAngle(ty - g.rotation.y), -dt * 1.5, dt * 1.5); const b = g.children.find(o => o.name == 'barrel'), el = a ? this.solve(s.pos, a, 430, 14).a + .02 : .03; b.rotation.x += (-el - b.rotation.x) * Math.min(1, dt * 4); const rz = g.userData.z; b.position.z += (rz - b.position.z) * Math.min(1, dt * 7); }
     // funnel haze, bow spray, fires

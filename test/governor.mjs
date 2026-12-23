@@ -1,0 +1,4 @@
+// feeds invented frame times to the auto-quality logic
+import {open,done} from './shot.mjs';const p=await open({viewport:{width:320,height:180}});
+console.log(await p.evaluate(()=>{window.requestAnimationFrame=()=>0;const y=yutha;y.start();y.pipe.render=y.world.renderReflection=y.game.fx.updateWake=()=>{};let now=performance.now();const run=(name,fps,sec)=>{localStorage.removeItem('yutha-tier');document.querySelectorAll('#quals button')[0].click();const s=[y.tierNow];let e=now+sec*1e3;while(now<e){now+=1000/fps(y.tierNow);if(y.mode!='play'){y.mode='play'}y.game.over=false;y.frame(now);if(s.at(-1)!=y.tierNow)s.push(y.tierNow)}return name+': '+s.join('>')};
+return [run('fast 144Hz',()=>144,30),run('mid gpu',t=>[28,40,48,63,75,95,120][t],30),run('weak gpu',t=>[8,12,15,20,28,40,55][t],30),run('capped at 30',()=>30,30),run('cpu bound 45',()=>45,30)].join('\n')}));await done();
